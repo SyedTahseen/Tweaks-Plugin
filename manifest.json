@@ -1,0 +1,19 @@
+{
+  "id": "com.forge.tweaks",
+  "name": "Tweaks",
+  "mainClass": "com.forge.tweaks.TweaksExtension",
+  "version": "1.1.1",
+  "author": {
+    "displayName": "Syed Tahseen",
+    "github": "SyedTahseen"
+  },
+  "minAppVersion": 115,
+  "description": "Small file-tree tweaks: Paste sits in the header next to the other actions once something is copied, and folders / zips get a Select all action that turns into Deselect all.",
+  "repository": "https://github.com/SyedTahseen/Tw",
+  "license": "GPL-3.0",
+  "tags": [
+    "tweaks",
+    "file tree"
+  ],
+  "hasSettings": false
+}
