@@ -1,8 +1,15 @@
-// Versions mirror the Xed-Editor release the plugin is built against (see its gradle/libs.versions.toml).
 plugins {
     id("com.android.application") version "9.3.1"
     id("org.jetbrains.kotlin.plugin.compose") version "2.4.21"
 }
+
+val pluginVersion: String =
+    Regex(""""version"\s*:\s*"([^"]+)"""").find(rootProject.file("manifest.json").readText())?.groupValues?.get(1)
+        ?: error("manifest.json has no version")
+
+val pluginVersionCode: Int =
+    pluginVersion.split(".", "-", "+").take(3).map { it.filter(Char::isDigit).toIntOrNull() ?: 0 }
+        .let { (it.getOrElse(0) { 0 } * 10000) + (it.getOrElse(1) { 0 } * 100) + it.getOrElse(2) { 0 } }
 
 android {
     namespace = "com.forge.tweaks"
@@ -12,11 +19,20 @@ android {
         applicationId = "com.forge.tweaks.plugin"
         minSdk = 26
         targetSdk = 37
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = pluginVersionCode
+        versionName = pluginVersion
     }
 
     buildFeatures { compose = true }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isDebuggable = false
+            proguardFiles(file("proguard-rules.pro"))
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
@@ -26,10 +42,7 @@ android {
 
 kotlin { jvmToolchain(21) }
 
-// Everything below is compileOnly on purpose: the editor already contains these classes and the plugin class
-// loader resolves them from the editor at runtime. Bundling them would only bloat/conflict.
 dependencies {
-    // Xed-Editor's own classes (ExtensionAPI, ServiceTabRegistry, MainActivity, ...). Downloaded by CI or by hand.
     compileOnly(files("libs/sdk.jar"))
 
     compileOnly(platform("androidx.compose:compose-bom:2025.12.00"))
@@ -41,8 +54,6 @@ dependencies {
     compileOnly("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
     compileOnly("androidx.core:core-ktx:1.17.0")
 
-    // Supertypes of Xed's own classes (MainActivity : AppCompatActivity, MainViewModel/DrawerViewModel : ViewModel).
-    // sdk.jar only contains Xed's classes, so the compiler needs these on the classpath to resolve them.
     compileOnly("androidx.appcompat:appcompat:1.7.1")
     compileOnly("androidx.activity:activity:1.12.0")
     compileOnly("androidx.activity:activity-compose:1.12.0")

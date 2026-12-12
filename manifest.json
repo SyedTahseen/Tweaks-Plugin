@@ -15,5 +15,6 @@
     "tweaks",
     "file tree"
   ],
-  "hasSettings": false
+  "hasSettings": false,
+  "type": "extension"
 }

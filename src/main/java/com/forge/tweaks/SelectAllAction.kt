@@ -17,19 +17,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 
-/**
- * What a Select all / Deselect all press operates on.
- *
- *  - One folder or zip selected (the long-pressed one): the items directly inside it. For a zip whose only top-level
- *    entry is a single wrapper folder (`project-main/…`, the usual layout) we look through that wrapper, the same way
- *    Xed's file tree collapses it, so the user gets the real contents instead of "1 selected".
- *  - Several items selected that share a parent: all items of that parent ("Select all" if some are missing,
- *    "Deselect all" once everything is selected).
- *
- * Items come from the file tree's own listing, so hidden/excluded files and sort order match what is drawn.
- */
 internal class SelectionTarget(
-    /** Folders to expand so the selection is visible (single-folder case only). */
     val expand: List<FileObject>,
     val children: List<FileObject>,
 ) {
@@ -50,11 +38,6 @@ private class CachedTarget(val files: List<FileObject>, val at: Long, val target
 @Volatile private var cached: CachedTarget? = null
 private const val CACHE_TTL_MS = 1500L
 
-/**
- * [SelectAllAction] and [DeselectAllAction] both ask for the target in the same action pass; share one lookup instead
- * of listing the folder (or walking a zip) twice per selection change. [execute][SelectAllAction.execute] always
- * resolves fresh.
- */
 private suspend fun resolveTargetCached(files: List<FileObject>): SelectionTarget? {
     val c = cached
     val now = System.currentTimeMillis()
@@ -90,13 +73,11 @@ internal suspend fun resolveTarget(files: List<FileObject>): SelectionTarget? {
     return SelectionTarget(emptyList(), vm.childrenOf(parent))
 }
 
-/** Select everything in the long-pressed folder / zip (or in the shared parent of a partial selection). */
 internal object SelectAllAction : MultiFileAction() {
     override val icon = Icon.VectorIcon(Vectors.SelectAll)
     override val title = "Select all"
     override val type = FileActionType.All
 
-    /** Just below Paste, above the built-in actions. */
     override val importance = 9
 
     override suspend fun isSupported(files: List<FileObject>, root: FileObject?): Boolean {
@@ -109,11 +90,6 @@ internal object SelectAllAction : MultiFileAction() {
         val viewModel = context.viewModel
         val files = context.files
 
-        // The toolbar launches us in a scope that belongs to the selection header, and the header leaves the
-        // composition the moment the selection is cleared (which it does right after launching us). Any suspension
-        // point here (the folder listing, yield) would then throw CancellationException and the press would silently
-        // do nothing, most often on a folder that is not cached yet, so the second press worked. Do the real work in
-        // the view model's scope instead, like Xed's own Paste / Unzip do.
         viewModel.viewModelScope.launch {
             val target = resolveTarget(files) ?: return@launch
             if (target.children.isEmpty()) return@launch
@@ -121,8 +97,6 @@ internal object SelectAllAction : MultiFileAction() {
             target.expand.forEach { if (!viewModel.isNodeExpanded(root, it)) viewModel.toggleNodeExpansion(root, it) }
 
             viewModel.unselectAllFiles(root)
-            // unselectAllFiles publishes an empty SelectionChanged asynchronously; let it go out first so listeners
-            // end on the new selection instead of "empty".
             yield()
             target.children.forEach { viewModel.selectFile(root, it) }
             Events.publish(FileTreeEvent.SelectionChanged(root, target.children))
@@ -130,7 +104,6 @@ internal object SelectAllAction : MultiFileAction() {
     }
 }
 
-/** Shown instead of [SelectAllAction] once everything in the folder is selected. */
 internal object DeselectAllAction : MultiFileAction() {
     override val icon = Icon.VectorIcon(Vectors.DeselectAll)
     override val title = "Deselect all"
@@ -140,7 +113,6 @@ internal object DeselectAllAction : MultiFileAction() {
     override suspend fun isSupported(files: List<FileObject>, root: FileObject?): Boolean =
         resolveTargetCached(files)?.isFullySelected(files) == true
 
-    // The toolbar clears the selection after every action it runs, which is exactly "deselect all".
     override suspend fun execute(context: MultiFileActionContext) {
         context.root?.let { context.viewModel.unselectAllFiles(it) }
     }

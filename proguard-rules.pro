@@ -1,0 +1,5 @@
+-dontobfuscate
+-dontoptimize
+-keepattributes *
+-keep class com.forge.tweaks.** { *; }
+-dontwarn **
