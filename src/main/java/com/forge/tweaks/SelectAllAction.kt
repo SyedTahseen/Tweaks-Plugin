@@ -5,11 +5,12 @@ import com.rk.activities.main.ui.fileTreeViewModel
 import com.rk.events.Events
 import com.rk.events.FileTreeEvent
 import com.rk.file.FileObject
+import com.rk.file.snapshot
 import com.rk.filetree.FileActionType
+import com.rk.filetree.FileTreeNode
 import com.rk.filetree.FileTreeViewModel
 import com.rk.filetree.MultiFileAction
 import com.rk.filetree.MultiFileActionContext
-import com.rk.filetree.isZip
 import com.rk.filetree.toFileTreeNode
 import com.rk.icons.Icon
 import kotlinx.coroutines.Dispatchers
@@ -27,11 +28,14 @@ internal class SelectionTarget(
     }
 }
 
-private suspend fun FileTreeViewModel.childrenOf(dir: FileObject): List<FileObject> {
-    val node = dir.toFileTreeNode()
+private suspend fun FileTreeViewModel.childNodesOf(dir: FileObject): List<FileTreeNode> {
+    val node = dir.snapshot().toFileTreeNode()
     withContext(Dispatchers.IO) { loadChildrenForNodeSynchronous(node) }
-    return getNodeChildren(node).map { it.file }
+    return getNodeChildren(node)
 }
+
+private suspend fun FileTreeViewModel.childrenOf(dir: FileObject): List<FileObject> =
+    childNodesOf(dir).map { it.file }
 
 private class CachedTarget(val files: List<FileObject>, val at: Long, val target: SelectionTarget?)
 
@@ -53,19 +57,20 @@ internal suspend fun resolveTarget(files: List<FileObject>): SelectionTarget? {
 
     if (files.size == 1) {
         val file = files.first()
-        if (!file.isDirectory() && !file.isZip()) return null
+        val snapshot = file.snapshot()
+        if (!snapshot.isDirectory && !snapshot.isZip) return null
 
         var container = file
         val expand = mutableListOf(container)
-        var children = vm.childrenOf(container)
-        if (file.isZip()) {
-            while (children.size == 1 && children.first().isDirectory()) {
-                container = children.first()
+        var nodes = vm.childNodesOf(container)
+        if (snapshot.isZip) {
+            while (nodes.size == 1 && nodes.first().snapshot.isDirectory) {
+                container = nodes.first().file
                 expand += container
-                children = vm.childrenOf(container)
+                nodes = vm.childNodesOf(container)
             }
         }
-        return SelectionTarget(expand, children)
+        return SelectionTarget(expand, nodes.map { it.file })
     }
 
     val parent = files.first().getParentFile() ?: return null
