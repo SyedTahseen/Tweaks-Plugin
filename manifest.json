@@ -2,7 +2,7 @@
   "id": "com.forge.tweaks",
   "name": "Tweaks",
   "mainClass": "com.forge.tweaks.TweaksExtension",
-  "version": "1.1.2",
+  "version": "1.1.3",
   "author": {
     "displayName": "Syed Tahseen",
     "github": "SyedTahseen"

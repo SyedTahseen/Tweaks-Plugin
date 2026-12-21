@@ -5,12 +5,12 @@ import com.rk.activities.main.ui.fileTreeViewModel
 import com.rk.events.Events
 import com.rk.events.FileTreeEvent
 import com.rk.file.FileObject
-import com.rk.file.snapshot
 import com.rk.filetree.FileActionType
 import com.rk.filetree.FileTreeNode
 import com.rk.filetree.FileTreeViewModel
 import com.rk.filetree.MultiFileAction
 import com.rk.filetree.MultiFileActionContext
+import com.rk.filetree.isZip
 import com.rk.filetree.toFileTreeNode
 import com.rk.icons.Icon
 import kotlinx.coroutines.Dispatchers
@@ -29,7 +29,7 @@ internal class SelectionTarget(
 }
 
 private suspend fun FileTreeViewModel.childNodesOf(dir: FileObject): List<FileTreeNode> {
-    val node = dir.snapshot().toFileTreeNode()
+    val node = dir.toFileTreeNode()
     withContext(Dispatchers.IO) { loadChildrenForNodeSynchronous(node) }
     return getNodeChildren(node)
 }
@@ -57,14 +57,14 @@ internal suspend fun resolveTarget(files: List<FileObject>): SelectionTarget? {
 
     if (files.size == 1) {
         val file = files.first()
-        val snapshot = file.snapshot()
-        if (!snapshot.isDirectory && !snapshot.isZip) return null
+        val isZip = file.isZip()
+        if (!file.isDirectory() && !isZip) return null
 
         var container = file
         val expand = mutableListOf(container)
         var nodes = vm.childNodesOf(container)
-        if (snapshot.isZip) {
-            while (nodes.size == 1 && nodes.first().snapshot.isDirectory) {
+        if (isZip) {
+            while (nodes.size == 1 && nodes.first().file.isDirectory()) {
                 container = nodes.first().file
                 expand += container
                 nodes = vm.childNodesOf(container)
