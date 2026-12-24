@@ -1,6 +1,6 @@
 package com.forge.tweaks
 
-import com.rk.file.FileObject
+import com.rk.file.FileEntry
 import com.rk.filetree.DeleteAction
 import com.rk.filetree.FileActionType
 import com.rk.filetree.MultiFileAction
@@ -15,9 +15,8 @@ internal object HeaderDeleteAction : MultiFileAction() {
 
     override suspend fun execute(context: MultiFileActionContext) = DeleteAction.execute(context)
 
-    override suspend fun isSupported(files: List<FileObject>, root: FileObject?): Boolean =
+    override fun isSupported(files: List<FileEntry>, root: FileEntry?): Boolean =
         DeleteAction.isSupported(files, root)
 
-    override suspend fun isEnabled(files: List<FileObject>, root: FileObject?): Boolean =
-        DeleteAction.isEnabled(files, root)
+    override fun isEnabled(files: List<FileEntry>, root: FileEntry?): Boolean = DeleteAction.isEnabled(files, root)
 }

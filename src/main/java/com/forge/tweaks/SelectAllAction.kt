@@ -4,13 +4,14 @@ import androidx.lifecycle.viewModelScope
 import com.rk.activities.main.ui.fileTreeViewModel
 import com.rk.events.Events
 import com.rk.events.FileTreeEvent
+import com.rk.file.FileEntry
 import com.rk.file.FileObject
+import com.rk.file.isZip
 import com.rk.filetree.FileActionType
 import com.rk.filetree.FileTreeNode
 import com.rk.filetree.FileTreeViewModel
 import com.rk.filetree.MultiFileAction
 import com.rk.filetree.MultiFileActionContext
-import com.rk.filetree.isZip
 import com.rk.filetree.toFileTreeNode
 import com.rk.icons.Icon
 import kotlinx.coroutines.Dispatchers
@@ -20,13 +21,8 @@ import kotlinx.coroutines.yield
 
 internal class SelectionTarget(
     val expand: List<FileObject>,
-    val children: List<FileObject>,
-) {
-    fun isFullySelected(selected: List<FileObject>): Boolean {
-        val set = selected.toSet()
-        return children.isNotEmpty() && children.all { it in set }
-    }
-}
+    val children: List<FileTreeNode>,
+)
 
 private suspend fun FileTreeViewModel.childNodesOf(dir: FileObject): List<FileTreeNode> {
     val node = dir.toFileTreeNode()
@@ -34,48 +30,41 @@ private suspend fun FileTreeViewModel.childNodesOf(dir: FileObject): List<FileTr
     return getNodeChildren(node)
 }
 
-private suspend fun FileTreeViewModel.childrenOf(dir: FileObject): List<FileObject> =
-    childNodesOf(dir).map { it.file }
+private fun FileTreeViewModel.cachedParentOf(files: List<FileObject>): FileObject? =
+    fileListCache.value.entries
+        .firstOrNull { (_, nodes) -> nodes.map { it.file }.toSet().containsAll(files) }
+        ?.key
 
-private class CachedTarget(val files: List<FileObject>, val at: Long, val target: SelectionTarget?)
-
-@Volatile private var cached: CachedTarget? = null
-private const val CACHE_TTL_MS = 1500L
-
-private suspend fun resolveTargetCached(files: List<FileObject>): SelectionTarget? {
-    val c = cached
-    val now = System.currentTimeMillis()
-    if (c != null && now - c.at < CACHE_TTL_MS && c.files == files) return c.target
-    val target = resolveTarget(files)
-    cached = CachedTarget(files.toList(), System.currentTimeMillis(), target)
-    return target
-}
-
-internal suspend fun resolveTarget(files: List<FileObject>): SelectionTarget? {
-    val vm = fileTreeViewModel.get() ?: return null
+private suspend fun FileTreeViewModel.resolveTarget(files: List<FileObject>): SelectionTarget? {
     if (files.isEmpty()) return null
 
-    if (files.size == 1) {
-        val file = files.first()
-        val isZip = file.isZip()
-        if (!file.isDirectory() && !isZip) return null
-
-        var container = file
-        val expand = mutableListOf(container)
-        var nodes = vm.childNodesOf(container)
-        if (isZip) {
-            while (nodes.size == 1 && nodes.first().file.isDirectory()) {
-                container = nodes.first().file
-                expand += container
-                nodes = vm.childNodesOf(container)
-            }
-        }
-        return SelectionTarget(expand, nodes.map { it.file })
+    if (files.size > 1) {
+        val parent = cachedParentOf(files) ?: return null
+        return SelectionTarget(emptyList(), childNodesOf(parent))
     }
 
-    val parent = files.first().getParentFile() ?: return null
-    if (files.any { it.getParentFile() != parent }) return null
-    return SelectionTarget(emptyList(), vm.childrenOf(parent))
+    var container = files.first()
+    val isZip = container.isZip()
+    if (!container.isDirectory() && !isZip) return null
+
+    val expand = mutableListOf(container)
+    var nodes = childNodesOf(container)
+    if (isZip) {
+        while (nodes.size == 1 && nodes.first().fileSnapshot.isDirectory) {
+            container = nodes.first().file
+            expand += container
+            nodes = childNodesOf(container)
+        }
+    }
+    return SelectionTarget(expand, nodes)
+}
+
+private fun isEverySiblingSelected(files: List<FileEntry>): Boolean {
+    if (files.size < 2) return false
+    val viewModel = fileTreeViewModel.get() ?: return false
+    val selected = files.map { it.file }.toSet()
+    val parent = viewModel.cachedParentOf(selected.toList()) ?: return false
+    return viewModel.fileListCache.value[parent].orEmpty().all { it.file in selected }
 }
 
 internal object SelectAllAction : MultiFileAction() {
@@ -85,26 +74,31 @@ internal object SelectAllAction : MultiFileAction() {
 
     override val importance = 9
 
-    override suspend fun isSupported(files: List<FileObject>, root: FileObject?): Boolean {
-        val target = resolveTargetCached(files) ?: return false
-        return target.children.isNotEmpty() && !target.isFullySelected(files)
+    override fun isSupported(files: List<FileEntry>, root: FileEntry?): Boolean {
+        val viewModel = fileTreeViewModel.get() ?: return false
+        if (files.size > 1) {
+            return viewModel.cachedParentOf(files.map { it.file }) != null && !isEverySiblingSelected(files)
+        }
+        val entry = files.firstOrNull() ?: return false
+        if (!entry.snapshot.isDirectory && !entry.snapshot.isZip()) return false
+        return viewModel.fileListCache.value[entry.file]?.isEmpty() != true
     }
 
     override suspend fun execute(context: MultiFileActionContext) {
-        val root = context.root ?: return
+        val root = context.projectRoot ?: return
         val viewModel = context.viewModel
-        val files = context.files
+        val files = context.fileObjects
 
         viewModel.viewModelScope.launch {
-            val target = resolveTarget(files) ?: return@launch
+            val target = viewModel.resolveTarget(files) ?: return@launch
             if (target.children.isEmpty()) return@launch
 
             target.expand.forEach { if (!viewModel.isNodeExpanded(root, it)) viewModel.toggleNodeExpansion(root, it) }
 
             viewModel.unselectAllFiles(root)
             yield()
-            target.children.forEach { viewModel.selectFile(root, it) }
-            Events.publish(FileTreeEvent.SelectionChanged(root, target.children))
+            target.children.forEach { viewModel.selectFile(root, it.fileEntry) }
+            Events.publish(FileTreeEvent.SelectionChanged(root, target.children.map { it.file }))
         }
     }
 }
@@ -115,10 +109,9 @@ internal object DeselectAllAction : MultiFileAction() {
     override val type = FileActionType.All
     override val importance = 9
 
-    override suspend fun isSupported(files: List<FileObject>, root: FileObject?): Boolean =
-        resolveTargetCached(files)?.isFullySelected(files) == true
+    override fun isSupported(files: List<FileEntry>, root: FileEntry?): Boolean = isEverySiblingSelected(files)
 
     override suspend fun execute(context: MultiFileActionContext) {
-        context.root?.let { context.viewModel.unselectAllFiles(it) }
+        context.projectRoot?.let { context.viewModel.unselectAllFiles(it) }
     }
 }

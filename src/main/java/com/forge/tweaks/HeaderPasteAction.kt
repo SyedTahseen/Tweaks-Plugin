@@ -1,6 +1,6 @@
 package com.forge.tweaks
 
-import com.rk.file.FileObject
+import com.rk.file.FileEntry
 import com.rk.file.FileOperations
 import com.rk.filetree.FileAction
 import com.rk.filetree.FileActionContext
@@ -18,9 +18,11 @@ internal object HeaderPasteAction : FileAction() {
 
     override suspend fun execute(context: FileActionContext) = PasteAction.execute(context)
 
-    override suspend fun isSupported(file: FileObject, root: FileObject?): Boolean = PasteAction.isSupported(file, root)
+    override fun isSupported(fileEntry: FileEntry, rootEntry: FileEntry?): Boolean =
+        PasteAction.isSupported(fileEntry, rootEntry)
 
-    override suspend fun isEnabled(file: FileObject, root: FileObject?): Boolean = PasteAction.isEnabled(file, root)
+    override fun isEnabled(fileEntry: FileEntry, rootEntry: FileEntry?): Boolean =
+        PasteAction.isEnabled(fileEntry, rootEntry)
 
     const val PASTE_IMPORTANCE = 10
 }
